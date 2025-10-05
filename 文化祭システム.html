@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>育英祭 リアルタイムダッシュボード</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.7.1/dist/chart.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons-Outlined" rel="stylesheet">
+    <style>
+        /* 🎨 全体デザイン調整 (改善: モバイルファーストで余白を調整、@mediaでレスポンシブ対応) */
+        .container-main { max-width: 1400px; margin-left: auto; margin-right: auto; padding-left: 1rem; padding-right: 1rem; }
+        @media (min-width: 640px) { .container-main { padding-left: 1.5rem; padding-right: 1.5rem; } }
+        @media (min-width: 768px) { .container-main { padding-left: 2rem; padding-right: 2rem; } }
+        .chart-container { position: relative; width: 100%; max-width: 900px; margin-left: auto; margin-right: auto; height: 300px; }
+        @media (min-width: 640px) { .chart-container { height: 350px; } }
+        @media (min-width: 768px) { .chart-container { height: 450px; } }
+        canvas { max-width: 100% !important; height: 100% !important; }
+        .snap-section { scroll-snap-align: start; }
+        #live-clock {
+            font-family: 'Inter', sans-serif;
+            font-weight: 800;
+            color: #1e40af;
+            padding: 0.5rem 0.75rem;
+            border-radius: 0.75rem;
+            background-color: #eff6ff;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            display: flex;
+            align-items: center;
+            letter-spacing: -0.03em;
+            font-size: 1rem;
+        }
+        @media (min-width: 640px) { #live-clock { padding: 0.75rem; font-size: 1.125rem; } }
+        @media (min-width: 768px) { #live-clock { padding: 1rem; font-size: 1.25rem; } }
+
+        /* フィルタースタイル (改善: モバイルでボタンをスタックし、サイズを調整) */
+        .filter-active-all { background-color: #2563eb; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transform: scale(1.03); }
+        .filter-active-all:hover { background-color: #1d4ed8; }
+        .filter-active-主食 { background-color: #ef4444; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transform: scale(1.03); }
+        .filter-active-主食:hover { background-color: #dc2626; }
+        .filter-active-軽食 { background-color: #f59e0b; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transform: scale(1.03); }
+        .filter-active-軽食:hover { background-color: #d97706; }
+        .filter-active-デザート { background-color: #a855f7; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transform: scale(1.03); }
+        .filter-active-デザート:hover { background-color: #9333ea; }
+        .filter-active-ドリンク { background-color: #14b8a6; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transform: scale(1.03); }
+        .filter-active-ドリンク:hover { background-color: #0d9488; }
+        .filter-active-物販 { background-color: #10b981; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transform: scale(1.03); }
+        .filter-active-物販:hover { background-color: #059669; }
+        .filter-active-展示・体験 { background-color: #06b6d4; color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transform: scale(1.03); }
+        .filter-active-展示・体験:hover { background-color: #0891b2; }
+        .row-highlight-主食 { border-left-color: #ef4444 !important; background-color: #fee2e2 !important; }
+        .row-highlight-軽食 { border-left-color: #f59e0b !important; background-color: #fef3c7 !important; }
+        .row-highlight-デザート { border-left-color: #a855f7 !important; background-color: #f3e8ff !important; }
+        .row-highlight-ドリンク { border-left-color: #14b8a6 !important; background-color: #ccfbf1 !important; }
+        .row-highlight-物販 { border-left-color: #10b981 !important; background-color: #d1fae5 !important; }
+        .row-highlight-展示・体験 { border-left-color: #06b6d4 !important; background-color: #cffafe !important; }
+        .row-outside-hours { border-left-color: #6b7280 !important; background-color: #f3f4f6 !important; }
+
+        /* 🗺️ マップ関連のスタイル (改善: パディングをレスポンシブにし、モバイルでフォントを調整) */
+        .map-container {
+            position: relative;
+            padding-bottom: 60%;
+            height: 0;
+            background-color: #f9fafb;
+            border-radius: 1.25rem;
+            overflow: hidden;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+        }
+        @media (min-width: 640px) { .map-container { padding-bottom: 50%; } }
+        @media (min-width: 768px) { .map-container { padding-bottom: 40%; } }
+        .map-image {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #1e40af; 
+            z-index: 10;
+        }
+
+        /* 💡 各模擬店区画のベーススタイル (改善: フォントサイズをレスポンシブに) */
+        .map-section {
+            position: absolute;
+            background-color: #f3f4f6;
+            border: 1px solid rgba(0,0,0,0.05);
+            color: #374151; 
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: 700; 
+            line-height: 1.2; 
+            text-align: center;
+            text-shadow: 0 1px 1px rgba(255, 255, 255, 0.8);
+            transition: all 0.3s ease-out;
+            z-index: 20;
+            overflow: hidden;
+        }
+        @media (min-width: 640px) { .map-section { font-size: 0.85rem; } }
+        @media (min-width: 768px) { .map-section { font-size: 1rem; } }
+
+        /* 校舎とモールの背景色調整 */
+        .map-section:nth-child(1) { background-color: #374151; color: white; text-shadow: none; font-size: 1rem; }
+        @media (min-width: 640px) { .map-section:nth-child(1) { font-size: 1.4rem; } }
+        .map-section:nth-child(2) { background-color: #f9fafb; border-color: #e5e7eb; font-size: 0.75rem; color: #374151; text-shadow: 0 1px 1px rgba(255, 255, 255, 0.9); }
+        @media (min-width: 640px) { .map-section:nth-child(2) { font-size: 0.95rem; } }
+
+        /* 💡 カテゴリー別モダンな光アニメーション (改善: モバイルでスケールを抑え) */
+        
+        /* 主食: 赤の光 */
+        @keyframes pulse-主食 {
+            0% { box-shadow: 0 0 0 0 rgba(255, 120, 120, 0.7); transform: scale(1); }
+            50% { box-shadow: 0 0 15px 8px rgba(255, 120, 120, 0.4), 0 0 40px 15px rgba(239, 68, 68, 0.2); transform: scale(1.03); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 120, 120, 0); transform: scale(1); }
+        }
+        @media (min-width: 640px) { @keyframes pulse-主食 { 50% { transform: scale(1.05); } } }
+        .highlight-主食 {
+            background-color: #ef4444 !important;
+            animation: pulse-主食 2s ease-out 1;
+            border: 2px solid #ef4444;
+        }
+
+        /* 軽食: 黄色の光 */
+        @keyframes pulse-軽食 {
+            0% { box-shadow: 0 0 0 0 rgba(253, 230, 138, 0.7); transform: scale(1); }
+            50% { box-shadow: 0 0 15px 8px rgba(253, 230, 138, 0.4), 0 0 40px 15px rgba(245, 158, 11, 0.2); transform: scale(1.03); }
+            100% { box-shadow: 0 0 0 0 rgba(253, 230, 138, 0); transform: scale(1); }
+        }
+        @media (min-width: 640px) { @keyframes pulse-軽食 { 50% { transform: scale(1.05); } } }
+        .highlight-軽食 {
+            background-color: #f59e0b !important;
+            animation: pulse-軽食 2s ease-out 1;
+            border: 2px solid #f59e0b;
+        }
+
+        /* デザート: 紫の光 */
+        @keyframes pulse-デザート {
+            0% { box-shadow: 0 0 0 0 rgba(192, 132, 252, 0.7); transform: scale(1); }
+            50% { box-shadow: 0 0 15px 8px rgba(192, 132, 252, 0.4), 0 0 40px 15px rgba(168, 85, 247, 0.2); transform: scale(1.03); }
+            100% { box-shadow: 0 0 0 0 rgba(192, 132, 252, 0); transform: scale(1); }
+        }
+        @media (min-width: 640px) { @keyframes pulse-デザート { 50% { transform: scale(1.05); } } }
+        .highlight-デザート {
+            background-color: #a855f7 !important;
+            animation: pulse-デザート 2s ease-out 1;
+            border: 2px solid #a855f7;
+        }
+
+        /* ドリンク: 緑青の光 */
+        @keyframes pulse-ドリンク {
+            0% { box-shadow: 0 0 0 0 rgba(167, 243, 208, 0.7); transform: scale(1); }
+            50% { box-shadow: 0 0 15px 8px rgba(167, 243, 208, 0.4), 0 0 40px 15px rgba(20, 184, 166, 0.2); transform: scale(1.03); }
+            100% { box-shadow: 0 0 0 0 rgba(167, 243, 208, 0); transform: scale(1); }
+        }
+        @media (min-width: 640px) { @keyframes pulse-ドリンク { 50% { transform: scale(1.05); } } }
+        .highlight-ドリンク {
+            background-color: #14b8a6 !important;
+            animation: pulse-ドリンク 2s ease-out 1;
+            border: 2px solid #14b8a6;
+        }
+        
+        /* 物販: 緑の光 */
+        @keyframes pulse-物販 {
+            0% { box-shadow: 0 0 0 0 rgba(139, 250, 180, 0.7); transform: scale(1); }
+            50% { box-shadow: 0 0 15px 8px rgba(139, 250, 180, 0.4), 0 0 40px 15px rgba(16, 185, 129, 0.2); transform: scale(1.03); }
+            100% { box-shadow: 0 0 0 0 rgba(139, 250, 180, 0); transform: scale(1); }
+        }
+        @media (min-width: 640px) { @keyframes pulse-物販 { 50% { transform: scale(1.05); } } }
+        .highlight-物販 {
+            background-color: #10b981 !important;
+            animation: pulse-物販 2s ease-out 1;
+            border: 2px solid #10b981;
+        }
+
+        /* 展示・体験: 青緑の光 */
+        @keyframes pulse-展示・体験 {
+            0% { box-shadow: 0 0 0 0 rgba(139, 250, 255, 0.7); transform: scale(1); }
+            50% { box-shadow: 0 0 15px 8px rgba(139, 250, 255, 0.4), 0 0 40px 15px rgba(6, 182, 212, 0.2); transform: scale(1.03); }
+            100% { box-shadow: 0 0 0 0 rgba(139, 250, 255, 0); transform: scale(1); }
+        }
+        @media (min-width: 640px) { @keyframes pulse-展示・体験 { 50% { transform: scale(1.05); } } }
+        .highlight-展示・体験 {
+            background-color: #06b6d4 !important;
+            animation: pulse-展示・体験 2s ease-out 1;
+            border: 2px solid #06b6d4;
+        }
+
+        /* ハイライト時の文字スタイル (改善: モバイルでスケールを抑え) */
+        .highlight-active {
+            color: white !important; 
+            text-shadow: 0 0 3px rgba(0, 0, 0, 0.5); 
+            transform: scale(1.05);
+        }
+        @media (min-width: 640px) { .highlight-active { transform: scale(1.1); } }
+        .highlight-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 30;
+            opacity: 0;
+            transition: opacity 0.3s;
+            color: white; 
+            text-shadow: 0 0 3px rgba(0, 0, 0, 0.5);
+            font-size: 1.5rem;
+            font-weight: 800;
+        }
+        @media (min-width: 640px) { .highlight-text { font-size: 1.8rem; } }
+        .highlight-active .highlight-text {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-['Inter'] text-gray-900 antialiased pt-20">
+    <nav class="fixed top-0 left-0 w-full bg-white shadow-md z-50 border-b-2 border-blue-500">
+        <div class="container-main flex flex-col justify-between items-center py-3">
+            <h1 class="text-xl font-extrabold text-blue-700 tracking-tight mb-2">
+                育英祭 リアルタイム情報
+            </h1>
+            
+            <div class="flex flex-wrap justify-center space-x-2 items-center hidden">
+                <a href="#map-guide" class="nav-link text-gray-600 hover:text-blue-700 font-semibold transition duration-200 p-1 rounded-md hover:bg-blue-50" data-target="map-guide">マップ</a>
+                <a href="#events" class="nav-link text-gray-600 hover:text-blue-700 font-semibold transition duration-200 p-1 rounded-md hover:bg-blue-50" data-target="events">イベント</a>
+                <a href="#crowd" class="nav-link text-gray-600 hover:text-blue-700 font-semibold transition duration-200 p-1 rounded-md hover:bg-blue-50" data-target="crowd">混雑状況</a>
+            </div>
+
+            <div id="live-clock" class="text-base mt-2">
+                <span id="clock-display">00:00:00</span>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-main pt-8">
+
+        <header class="mb-16 text-center snap-section">
+            <p class="text-xs font-semibold uppercase text-blue-600 mb-3 tracking-wider">ようこそ、育英祭へ</p>
+            <h2 class="text-4xl font-extrabold leading-tight text-gray-900 mb-4">育英祭 本日のリアルタイム情報</h2>
+            <p class="text-base font-semibold text-gray-600 max-w-3xl mx-auto">このページでは、来場者の皆様に最高の体験を提供するため、イベント、混雑状況、落とし物の情報をリアルタイムでお届けします。最新情報をチェックして、育英祭を楽しみましょう！</p>
+        </header>
+        
+        <section id="map-guide" class="mb-20 snap-section bg-white p-6 rounded-2xl shadow-lg border-t-4 border-green-500 transform transition duration-300 hover:shadow-xl">
+            <h3 class="text-2xl font-extrabold mb-8 pb-3 text-gray-900 flex items-center border-b-2 border-gray-200">出店マップガイド（サレジアンモール）</h3>
+            <p class="mb-8 text-sm font-semibold text-gray-600">イベント名をクリックすると、地図上の対応するブースが光り、場所がわかります。</p>
+            
+            <div class="map-container relative">
+                <div class="map-image">
+                    <div class="map-section" style="top: 0%; left: 0%; width: 100%; height: 80%;">校舎 (教室・展示エリア)</div>
+                    <div class="map-section" style="top: 80%; left: 0%; width: 100%; height: 20%;">サレジアンモール (飲食・模擬店エリア)</div>
+                </div>
+
+                <div class="map-section map-有志ラーメン" style="top: 0%; left: 0%; width: 6%; height: 20%;">有志🍜</div>
+                <div class="map-section map-3CS" style="top: 20%; left: 0%; width: 6%; height: 20%;">3CS</div>
+                <div class="map-section map-3AD" style="top: 40%; left: 0%; width: 6%; height: 20%;">3AD</div>
+                <div class="map-section map-1D" style="top: 60%; left: 0%; width: 6%; height: 20%;">1D</div>
+                <div class="map-section map-1C" style="top: 80%; left: 0%; width: 6%; height: 20%;">1C</div>
+
+                <div class="map-section map-3EE" style="top: 80%; left: 6%; width: 6%; height: 20%;">3EE</div>
+                <div class="map-section map-バド部" style="top: 80%; left: 12%; width: 6%; height: 20%;">バド部</div>
+                <div class="map-section map-陸上部" style="top: 80%; left: 18%; width: 6%; height: 20%;">陸上部</div>
+                <div class="map-section map-3ME" style="top: 80%; left: 24%; width: 6%; height: 20%;">3ME</div>
+                <div class="map-section map-2A" style="top: 80%; left: 30%; width: 6%; height: 20%;">2A</div>
+                <div class="map-section map-空白" style="top: 80%; left: 36%; width: 6%; height: 20%;"></div>
+                <div class="map-section map-有志焼きそば" style="top: 80%; left: 42%; width: 6%; height: 20%;">有志 🥡</div>
+                <div class="map-section map-飲食スペース" style="top: 80%; left: 48%; width: 6%; height: 20%;">飲食<br>スペース</div>
+                <div class="map-section map-4EE" style="top: 80%; left: 54%; width: 6%; height: 20%;">4EE</div>
+                <div class="map-section map-有志ホットドッグ" style="top: 80%; left: 60%; width: 6%; height: 20%;">有志 🌭</div>
+                <div class="map-section map-4CS" style="top: 80%; left: 66%; width: 6%; height: 20%;">4CS</div>
+                <div class="map-section map-2C" style="top: 80%; left: 72%; width: 6%; height: 20%;">2C</div>
+                <div class="map-section map-2B" style="top: 80%; left: 78%; width: 6%; height: 20%;">2B</div>
+                <div class="map-section map-空白" style="top: 80%; left: 84%; width: 6%; height: 20%;"></div>
+                <div class="map-section map-学友会本部" style="top: 80%; left: 90%; width: 10%; height: 20%;">学友会<br>本部</div>
+                
+            </div>
+            <p class="mt-4 text-xs font-semibold text-gray-500">※ イベントリストのブース名をクリックして、場所をマップで確認してください。ブース名はブース提供者の略称・クラス名などに基づいています。</p>
+        </section>
+
+        <section id="events" class="mb-20 snap-section bg-white p-6 rounded-2xl shadow-lg border-t-4 border-blue-500 transform transition duration-300 hover:shadow-xl">
+            <h3 class="text-2xl font-extrabold mb-8 pb-3 text-gray-900 flex items-center border-b-2 border-gray-200">イベントスケジュール</h3>
+            
+            <div class="flex flex-wrap gap-2 mb-8">
+                <button data-filter="all" class="filter-btn bg-blue-600 text-white px-4 py-2 rounded-full text-xs font-bold shadow-md transition duration-200 hover:bg-blue-700 transform hover:scale-105">全て表示</button>
+                <button data-filter="主食" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded-full text-xs font-semibold hover:bg-red-100 hover:text-red-700 transition duration-200">主食</button>
+                <button data-filter="軽食" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded-full text-xs font-semibold hover:bg-yellow-100 hover:text-yellow-700 transition duration-200">軽食</button>
+                <button data-filter="デザート" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded-full text-xs font-semibold hover:bg-purple-100 hover:text-purple-700 transition duration-200">デザート</button>
+                <button data-filter="ドリンク" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded-full text-xs font-semibold hover:bg-teal-100 hover:text-teal-700 transition duration-200">ドリンク</button>
+                <button data-filter="物販" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded-full text-xs font-semibold hover:bg-green-100 hover:text-green-700 transition duration-200">物販</button>
+                <button data-filter="展示・体験" class="filter-btn bg-gray-200 text-gray-700 px-4 py-2 rounded-full text-xs font-bold hover:bg-cyan-100 hover:text-cyan-700 transition duration-200">展示・体験</button>
+            </div>
+
+            <div class="overflow-x-auto rounded-lg shadow-md border border-gray-200">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-blue-50">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-blue-700 uppercase tracking-wider">イベント名 (時刻)</th>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-blue-700 uppercase tracking-wider">場所</th>
+                            <th class="px-4 py-3 text-left text-xs font-bold text-blue-700 uppercase tracking-wider">カテゴリ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="event-list" class="bg-white divide-y divide-gray-100">
+                        </tbody>
+                </table>
+            </div>
+            <p class="mt-4 text-xs font-semibold text-gray-500">※ イベント名をクリックすると、上のマップで場所を確認できます。</p>
+        </section>
+        
+        <section id="crowd" class="mb-20 snap-section bg-white p-6 rounded-2xl shadow-lg border-t-4 border-red-500">
+            <h3 class="text-2xl font-extrabold mb-8 pb-3 text-gray-900 flex items-center border-b-2 border-gray-200">リアルタイム混雑状況</h3>
+            <p class="mb-8 text-sm font-semibold text-gray-600">各エリアの現在の混雑度をリアルタイムで表示しています。混雑度の高い場所を避け、スムーズな来校にご協力ください。</p>
+            
+            <div class="chart-container mb-8 bg-gray-50 p-6 rounded-xl shadow-md border border-gray-200">
+                <canvas id="crowd-chart"></canvas>
+            </div>
+            
+            <div id="crowd-summary" class="grid grid-cols-1 gap-6">
+                <div class="p-4 bg-blue-50 border-l-4 border-blue-400 rounded-xl shadow-sm">
+                    <p class="font-extrabold text-base text-blue-800 mb-1">最新状況サマリー:</p>
+                    <p id="crowd-status-text" class="text-xs text-gray-700">現在、混雑情報がありません。</p>
+                </div>
+                <div class="p-4 bg-gray-50 border-l-4 border-gray-400 rounded-xl shadow-sm">
+                    <p class="font-extrabold text-base text-gray-800 mb-1">凡例:</p>
+                    <p class="text-xs text-gray-600">空いている: 空いています | 普通: 普通です | やや混雑: やや混雑 | 混雑: 混雑しています | 入場制限: 入場制限中</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="lost-found" class="mb-20 snap-section bg-white p-6 rounded-2xl shadow-lg border-t-4 border-yellow-500">
+            <h3 class="text-2xl font-extrabold mb-8 pb-3 text-gray-900 flex items-center border-b-2 border-gray-200">落とし物情報</h3>
+            <p class="mb-8 text-sm font-semibold text-gray-600">本部へ届けられた新しい落とし物情報です。心当たりのある方は、以下の問い合わせ場所までお越しください。</p>
+            
+            <div class="p-6 bg-yellow-100 border-l-4 border-yellow-500 rounded-xl shadow-sm mb-8">
+                <p class="font-extrabold text-base text-yellow-800 mb-2 flex items-center">📍 問い合わせ場所</p>
+                <p class="text-xs text-gray-800 font-medium">落とし物に関するお問い合わせは、サレジアンモール 本部テントまでお越しください。</p>
+            </div>
+
+            <ul id="lost-found-list" class="divide-y divide-gray-200 border border-gray-200 rounded-lg p-4 bg-gray-50">
+                <li class="py-4 text-center text-gray-500 font-medium">現在、新しい落とし物情報はありません。</li>
+            </ul>
+        </section>
+        
+        <footer class="text-center py-8 text-gray-500 text-xs border-t border-gray-200 mt-12">
+            <p>&copy; 2025 学内行事運営委員会 学友会共同制作 | リアルタイム情報提供サービス</p>
+        </footer>
+
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+
+    <script>
+        // ----------------------------------------------------------
+        // JavaScript ロジック
+        // ----------------------------------------------------------
+        
+        // Firebase設定
+        const firebaseConfig = {
+            apiKey: "AIzaSyCC3y2RqmnDyUOEp0fP3L78ucwrtCTC6Hk",
+            authDomain: "bunkasai-task-system.firebaseapp.com",
+            databaseURL: "https://bunkasai-task-system-default-rtdb.firebaseio.com",
+            projectId: "bunkasai-task-system",
+            storageBucket: "bunkasai-task-system.firebasestorage.app",
+            messagingSenderId: "919831201875",
+            appId: "1:919831201875:web:8e5d5c7d5b93a51c5f1ea6"
+        };
+        
+        const config = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : firebaseConfig;
+        
+        firebase.initializeApp(config);
+        const dbInstance = firebase.firestore(); 
+
+        const COLLECTIONS = {
+            lostFound: 'lostItems', 
+            crowd: 'congestion' 
+        };
+
+        let crowdChart;
+        let currentFilter = 'all';
+
+        // 💡 模擬店のブース名とHTMLのCSSクラス名/カテゴリーを対応させるマッピング (サブカテゴリに適応)
+        const boothMap = {
+            '1C ヨシダコ': { css: 'map-1C', subCategory: '軽食' },
+            '1D やみつきじゃがバター！': { css: 'map-1D', subCategory: '軽食' },
+            '1C たこ焼き': { css: 'map-1C', subCategory: '主食' },
+            '2A 焼き鳥の野望': { css: 'map-2A', subCategory: '主食' },
+            '2B ポンポンポップ': { css: 'map-2B', subCategory: 'デザート' },
+            '2C ワッフル屋さん': { css: 'map-2C', subCategory: 'デザート' },
+            '3AD 江南餃子': { css: 'map-3AD', subCategory: '主食' },
+            '3EE 鳥平民': { css: 'map-3EE', subCategory: '主食' },
+            '3ME 駄菓子屋': { css: 'map-3ME', subCategory: 'デザート' },
+            '3CS フランクフルト': { css: 'map-3CS', subCategory: '軽食' },
+            '4EE 電荷のたまりば': { css: 'map-4EE', subCategory: '軽食' },
+            '4CS 五平餅(くるみだれ)': { css: 'map-4CS', subCategory: 'デザート' },
+            '陸上競技部 漢のサイコロステーキ': { css: 'map-陸上部', subCategory: '主食' },
+            'バドミントン部 もち屋敷もち太': { css: 'map-バド部', subCategory: 'デザート' },
+            '有志団体 ホットドッグ': { css: 'map-有志ホットドッグ', subCategory: '軽食' },
+            '有志団体 寮生漢の焼きそば': { css: 'map-有志焼きそば', subCategory: '主食' },
+            '有志団体 ラーメン大野': { css: 'map-有志ラーメン', subCategory: '主食' },
+            '有志団体 物販兼休憩スペース': { css: 'map-飲食スペース', subCategory: '物販' }, 
+            
+            // 校舎内イベントはマッピング対象外だが、データ構造を保つ
+            '1A 喫茶店': { css: 'map-校舎内', subCategory: 'ドリンク' },
+            '茶道同好会 茶の湯': { css: 'map-校舎内', subCategory: 'ドリンク' },
+            '1B カジノ': { css: 'map-校舎内', subCategory: '展示・体験' },
+            '4AD 物販': { css: 'map-校舎内', subCategory: '物販' },
+            '有志団体 マルケス・マーケット': { css: 'map-校舎内', subCategory: '物販' },
+            '有志団体 個人制作物販売': { css: 'map-校舎内', subCategory: '物販' },
+            '有志団体 Daily Coffee': { css: 'map-校舎内', subCategory: '物販' },
+            '有志団体 おもしろ堂': { css: 'map-校舎内', subCategory: '物販' },
+            '有志団体 冥土のメイド祭り': { css: 'map-校舎内', subCategory: '物販' },
+            '2D 射的でBanBan': { css: 'map-校舎内', subCategory: '展示・体験' },
+            '写真部 写真部育英祭展': { css: 'map-校舎内', subCategory: '展示・体験' },
+            '将棋愛好会 巨大将棋with将棋道場': { css: 'map-校舎内', subCategory: '展示・体験' },
+            'モダンダンス部 SMDC': { css: 'map-校舎内', subCategory: '展示・体験' },
+            'メカトロニクス研究部 作品展示・体験展示': { css: 'map-校舎内', subCategory: '展示・体験' },
+            '有志団体 軽音楽': { css: 'map-校舎内', subCategory: '展示・体験' },
+            '有志団体 藍染体験': { css: 'map-校舎内', subCategory: '展示・体験' },
+            '役員会 子供向けイベント': { css: 'map-校舎内', subCategory: '展示・体験' },
+            '吹奏楽部　演奏会(ミニコンサート)': { css: 'map-校舎内', subCategory: '展示・体験' },
+        };
+        
+        // 💡 模擬店エリアのイベントデータ (サブカテゴリを追加、新イベントを挿入)
+        const eventData = [
+            // 飲食 (主食)
+            { time: '10:00-16:00', name: '2A 焼き鳥の野望', location: 'サレジアンモール', category: '飲食', subCategory: '主食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '3AD 江南餃子', location: 'サレジアンモール', category: '飲食', subCategory: '主食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '3EE 鳥平民', location: 'サレジアンモール', category: '飲食', subCategory: '主食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '1C たこ焼き', location: 'サレジアンモール', category: '飲食', subCategory: '主食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 寮生漢の焼きそば', location: 'サレジアンモール', category: '飲食', subCategory: '主食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 ラーメン大野', location: 'サレジアンモール', category: '飲食', subCategory: '主食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '陸上競技部 漢のサイコロステーキ', location: 'サレジアンモール', category: '飲食', subCategory: '主食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            // 飲食 (軽食)
+            { time: '10:00-16:00', name: '1C ヨシダコ', location: 'サレジアンモール', category: '飲食', subCategory: '軽食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '1D やみつきじゃがバター！', location: 'サレジアンモール', category: '飲食', subCategory: '軽食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '3CS フランクフルト', location: 'サレジアンモール', category: '飲食', subCategory: '軽食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 ホットドッグ', location: 'サレジアンモール', category: '飲食', subCategory: '軽食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '4EE 電荷のたまりば', location: 'サレジアンモール', category: '飲食', subCategory: '軽食', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            // 飲食 (デザート)
+            { time: '10:00-16:00', name: '2B ポンポンポップ', location: 'サレジアンモール', category: '飲食', subCategory: 'デザート', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '2C ワッフル屋さん', location: 'サレジアンモール', category: '飲食', subCategory: 'デザート', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '3ME 駄菓子屋', location: 'サレジアンモール', category: '飲食', subCategory: 'デザート', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: 'バドミントン部 もち屋敷もち太', location: 'サレジアンモール', category: '飲食', subCategory: 'デザート', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '4CS 五平餅(くるみだれ)', location: 'サレジアンモール', category: '飲食', subCategory: 'デザート', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            // 飲食 (ドリンク)
+            { time: '10:00-16:00', name: '1A 喫茶店', location: '234教室', category: '飲食', subCategory: 'ドリンク', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '茶道同好会 茶の湯', location: '240教室', category: '飲食', subCategory: 'ドリンク', mapLoc: '校舎内', start: 1000, end: 1600 },
+            // 物販
+            { time: '10:00-16:00', name: '4AD 物販', location: '416教室', category: '物販', subCategory: '物販', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 マルケス・マーケット', location: '233教室', category: '物販', subCategory: '物販', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 個人制作物販売', location: '119教室A', category: '物販', subCategory: '物販', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 Daily Coffee', location: '119教室A', category: '物販', subCategory: '物販', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 物販兼休憩スペース', location: 'サレジアンモール', category: '物販', subCategory: '物販', mapLoc: 'サレジアンモール', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 おもしろ堂', location: '243教室', category: '物販', subCategory: '物販', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 冥土のメイド祭り', location: '第1アリーナ', category: '物販', subCategory: '物販', mapLoc: '校舎内', start: 1000, end: 1600 },
+            // 展示・体験
+            { time: '10:00-16:00', name: '1B カジノ', location: '241教室', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '2D 射的でBanBan', location: '235教室', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '写真部 写真部育英祭展', location: '242教室', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '将棋愛好会 巨大将棋with将棋道場', location: '柔道場', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: 'モダンダンス部 SMDC', location: '第2アリーナ', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: 'メカトロニクス研究部 作品展示・体験展示', location: '229教室', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 軽音楽', location: '多目的ホール(旧食堂)', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '有志団体 藍染体験', location: 'グラウンド水道', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '役員会 子供向けイベント', location: '232教室', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+            { time: '10:00-16:00', name: '吹奏楽部　演奏会(ミニコンサート)', location: 'サレジアンホール', category: '展示・体験', subCategory: '展示・体験', mapLoc: '校舎内', start: 1000, end: 1600 },
+        ];
+        
+        // ----------------------------------------------------------
+        // 1. ユーティリティ & ヘルパー関数 (サブカテゴリに適応)
+        // ----------------------------------------------------------
+        const filterClassMap = {
+            'all': 'filter-active-all',
+            '主食': 'filter-active-主食',
+            '軽食': 'filter-active-軽食',
+            'デザート': 'filter-active-デザート',
+            'ドリンク': 'filter-active-ドリンク',
+            '物販': 'filter-active-物販',
+            '展示・体験': 'filter-active-展示・体験'
+        };
+        const rowHighlightMap = {
+            '主食': 'row-highlight-主食',
+            '軽食': 'row-highlight-軽食',
+            'デザート': 'row-highlight-デザート',
+            'ドリンク': 'row-highlight-ドリンク',
+            '物販': 'row-highlight-物販',
+            '展示・体験': 'row-highlight-展示・体験'
+        };
+        function getNowTimeValue() {
+            const now = new Date();
+            return now.getHours() * 100 + now.getMinutes(); 
+        }
+
+        // ----------------------------------------------------------
+        // 2. マップ処理 (サブカテゴリ別ハイライトを適用)
+        // ----------------------------------------------------------
+        function highlightLocation(eventName, subCategory) {
+            const boothInfo = boothMap[eventName];
+
+            // マッピングがない、またはサレジアンモール以外の場所の場合は処理をスキップ
+            if (!boothInfo || !boothInfo.css.startsWith('map-') || boothInfo.css === 'map-校舎内') {
+                console.log(`[MAP] Mapping not found or is in the main building for event: ${eventName}. Skipping map highlight.`);
+                return;
+            }
+            
+            const mapCssClass = boothInfo.css;
+            // ハイライト時に使用するCSSクラス名
+            let highlightClass = `highlight-${subCategory}`;
+
+            // 既存のアニメーションを全てリセット
+            document.querySelectorAll('.map-section').forEach(el => {
+                // すべてのハイライトクラスを削除
+                el.classList.remove('highlight-主食', 'highlight-軽食', 'highlight-デザート', 'highlight-ドリンク', 'highlight-物販', 'highlight-展示・体験', 'highlight-active');
+                el.style.animation = 'none'; 
+                el.offsetHeight; 
+                el.style.animation = ''; 
+                // 元のテキストに戻すロジック
+                if (el.dataset.originalContent) {
+                    el.innerHTML = el.dataset.originalContent;
+                    delete el.dataset.originalContent;
+                }
+            });
+            
+            const targetEl = document.querySelector(`.${mapCssClass}`);
+
+            if (targetEl) {
+                // 元のブース表示テキストを退避
+                targetEl.dataset.originalContent = targetEl.innerHTML;
+
+                // サブカテゴリ別ハイライトアニメーションを適用
+                targetEl.classList.add(highlightClass, 'highlight-active');
+                
+                // ハイライトテキストを📍に表示 (拡大強化)
+                targetEl.innerHTML = `
+                    <div class="highlight-text flex flex-col items-center justify-center h-full">
+                        <span>📍</span>
+                    </div>
+                `;
+
+                // アニメーションが終了したらクラスを削除し、元のテキストに戻す
+                targetEl.addEventListener('animationend', () => {
+                    targetEl.classList.remove(highlightClass, 'highlight-active');
+                    if (targetEl.dataset.originalContent) {
+                        targetEl.innerHTML = targetEl.dataset.originalContent;
+                        delete el.dataset.originalContent;
+                    }
+                }, { once: true });
+                
+            } else {
+                 console.warn(`[MAP] HTML element with class ${mapCssClass} not found.`);
+            }
+        }
+
+
+        function renderEvents(filter = 'all') {
+            const listEl = document.getElementById('event-list');
+            listEl.innerHTML = ''; 
+            const nowTime = getNowTimeValue();
+
+            const filteredEvents = eventData.filter(event => 
+                filter === 'all' || event.subCategory === filter
+            );
+
+            if (filteredEvents.length === 0) {
+                 listEl.innerHTML = `<tr><td colspan="3" class="px-4 py-3 text-center text-base text-gray-500 font-medium">該当するイベントはありません。</td></tr>`;
+                 return;
+            }
+
+            // 営業時間外かどうかをチェック
+            const isOutsideHours = nowTime < 1000 || nowTime >= 1600;
+
+            filteredEvents.forEach(event => {
+                let rowClass = 'bg-white hover:bg-gray-50 transition duration-150 cursor-pointer'; 
+                let statusText = '';
+                let statusTime = ''; 
+
+                if (isOutsideHours) {
+                    rowClass = `font-medium border-l-8 shadow-md ${rowHighlightMap[event.subCategory] || 'row-outside-hours'} cursor-pointer`;
+                    statusText = ' <span class="text-xs font-bold text-white bg-gray-600 px-2 py-0.5 rounded-full ml-2">営業時間外</span>';
+                    statusTime = `<span class="text-xs font-normal text-gray-500 ml-1">時間: ${event.time}</span>`;
+                } else {
+                    const isNow = nowTime >= event.start && nowTime < event.end;
+                    const isUpcoming = nowTime < event.start && event.start - nowTime < 60;
+
+                    if (isNow) {
+                        const highlightClass = rowHighlightMap[event.subCategory] || 'border-blue-600 bg-blue-100'; 
+                        rowClass = `font-bold border-l-8 shadow-md hover:bg-opacity-80 ${highlightClass} cursor-pointer`;
+                        statusText = ' <span class="text-xs font-bold text-white bg-red-600 px-2 py-0.5 rounded-full ml-2 animate-pulse">開催中！</span>';
+                        statusTime = `<span class="text-xs font-bold text-red-500 ml-1">終了: ${event.time.split('-')[1]}</span>`;
+                    } else if (isUpcoming) {
+                        rowClass = 'bg-yellow-50 hover:bg-yellow-100 font-semibold border-l-8 border-yellow-500 cursor-pointer';
+                        statusText = ' <span class="text-xs font-semibold text-yellow-800 bg-yellow-200 px-2 py-0.5 rounded-full ml-2">まもなく開始</span>';
+                        statusTime = `<span class="text-xs font-normal text-gray-500 ml-1">開始: ${event.time.split('-')[0]}</span>`;
+                    } else {
+                        statusTime = `<span class="text-xs font-normal text-gray-500 ml-1">時間: ${event.time}</span>`;
+                    }
+                }
+
+                const row = listEl.insertRow();
+                row.className = rowClass;
+                row.dataset.subCategory = event.subCategory;
+                row.dataset.location = event.location;
+                row.dataset.name = event.name;
+
+                row.innerHTML = `
+                    <td class="px-4 py-3 whitespace-normal text-base text-gray-900 font-medium">${event.name} ${statusTime}${statusText}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-xs text-gray-700">${event.location}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-xs text-gray-600">${event.subCategory}</td>
+                `;
+
+                // 💡 クリックイベントを追加してマップをハイライト
+                row.addEventListener('click', () => {
+                    highlightLocation(event.name, event.subCategory);
+                    document.getElementById('map-guide').scrollIntoView({ behavior: 'smooth' });
+                });
+            });
+
+            // フィルターボタンのアクティブ状態の更新ロジック (サブカテゴリに適応)
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                const activeClass = filterClassMap[btn.dataset.filter] || 'filter-active-all';
+                btn.classList.remove('bg-blue-600', 'text-white', 'hover:bg-blue-700', 'shadow-lg', 'transform', 'scale-105');
+                btn.classList.remove('bg-gray-200', 'text-gray-700');
+                btn.classList.remove('hover:bg-red-100', 'hover:text-red-700');
+                btn.classList.remove('hover:bg-yellow-100', 'hover:text-yellow-700');
+                btn.classList.remove('hover:bg-purple-100', 'hover:text-purple-700');
+                btn.classList.remove('hover:bg-teal-100', 'hover:text-teal-700');
+                btn.classList.remove('hover:bg-green-100', 'hover:text-green-700');
+                btn.classList.remove('hover:bg-cyan-100', 'hover:text-cyan-700');
+
+                if (btn.dataset.filter === filter) {
+                    btn.classList.add(activeClass);
+                } else {
+                    btn.classList.add('bg-gray-200', 'text-gray-700');
+                    if (btn.dataset.filter === '主食') btn.classList.add('hover:bg-red-100', 'hover:text-red-700');
+                    else if (btn.dataset.filter === '軽食') btn.classList.add('hover:bg-yellow-100', 'hover:text-yellow-700');
+                    else if (btn.dataset.filter === 'デザート') btn.classList.add('hover:bg-purple-100', 'hover:text-purple-700');
+                    else if (btn.dataset.filter === 'ドリンク') btn.classList.add('hover:bg-teal-100', 'hover:text-teal-700');
+                    else if (btn.dataset.filter === '物販') btn.classList.add('hover:bg-green-100', 'hover:text-green-700');
+                    else if (btn.dataset.filter === '展示・体験') btn.classList.add('hover:bg-cyan-100', 'hover:text-cyan-700');
+                }
+            });
+            
+            currentFilter = filter;
+        }
+
+        // ----------------------------------------------------------
+        // 3. 混雑状況のリアルタイム同期
+        // ----------------------------------------------------------
+        const crowdLevels = {
+            '空いている': 0,
+            '普通': 1,
+            'やや混雑': 2,
+            '混雑': 3,
+            '入場制限': 4
+        };
+        const levelColors = ['#10B981', '#F59E0B', '#FBBF24', '#EF4444', '#DC2626']; // 緑、黄、橙、赤、濃赤
+
+        function initCrowdChart() {
+            const ctx = document.getElementById('crowd-chart').getContext('2d');
+            crowdChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: [], // 動的に設定
+                    datasets: [{
+                        label: '混雑レベル',
+                        data: [], // 動的に設定
+                        backgroundColor: levelColors,
+                        borderColor: '#EF4444',
+                        borderWidth: 1,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y', // 横棒グラフに設定
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            max: 4,
+                            ticks: {
+                                stepSize: 1,
+                                callback: function(value) {
+                                    return Object.keys(crowdLevels)[value] || '';
+                                }
+                            },
+                            grid: {
+                                color: '#E5E7EB'
+                            },
+                        },
+                        y: {
+                            ticks: {
+                                font: {
+                                    size: 12,
+                                    family: 'Inter'
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateCrowdData(snapshot) {
+            const data = {};
+            snapshot.forEach(doc => {
+                const docData = doc.data();
+                data[doc.id] = crowdLevels[docData.level || '空いている'];
+            });
+
+            const labels = Object.keys(data);
+            const values = Object.values(data);
+
+            if (crowdChart) {
+                crowdChart.data.labels = labels;
+                crowdChart.data.datasets[0].data = values;
+                crowdChart.data.datasets[0].backgroundColor = values.map(value => levelColors[value]);
+                crowdChart.update('none');
+            }
+
+            // サマリー更新
+            const statusTextEl = document.getElementById('crowd-status-text');
+            if (labels.length === 0) {
+                statusTextEl.textContent = '現在、混雑情報がありません。';
+            } else {
+                const maxLevel = Math.max(...values);
+                const maxAreas = labels.filter((_, i) => values[i] === maxLevel);
+                const levelName = Object.keys(crowdLevels)[maxLevel];
+                statusTextEl.textContent = `${maxAreas.join(', ')} が ${levelName} です。${maxLevel > 2 ? '混雑を避けてください。' : ''}`;
+            }
+        }
+
+        function setupCrowdListener() {
+            dbInstance.collection(COLLECTIONS.crowd)
+                .orderBy('updatedAt', 'desc')
+                .limit(10) // 最新の10件を監視（必要に応じて調整）
+                .onSnapshot(updateCrowdData, (error) => {
+                    console.error('Crowd data error:', error);
+                    document.getElementById('crowd-status-text').textContent = '混雑情報の取得に失敗しました。';
+                });
+        }
+
+        // ----------------------------------------------------------
+        // 4. 落とし物情報のリアルタイム同期 (Firestore構造に合わせて調整)
+        // ----------------------------------------------------------
+        function updateLostFoundList(snapshot) {
+            const listEl = document.getElementById('lost-found-list');
+            listEl.innerHTML = '';
+
+            if (snapshot.empty) {
+                listEl.innerHTML = '<li class="py-4 text-center text-gray-500 font-medium">現在、新しい落とし物情報はありません。</li>';
+                return;
+            }
+
+            // 未受け取り（resolved: false）のドキュメントのみをフィルタリング
+            const unresolvedItems = [];
+            snapshot.forEach(doc => {
+                const docData = doc.data();
+                if (docData.resolved !== true) {  // resolved が false または未定義の場合のみ表示
+                    unresolvedItems.push({ id: doc.id, ...docData });
+                }
+            });
+
+            if (unresolvedItems.length === 0) {
+                listEl.innerHTML = '<li class="py-4 text-center text-gray-500 font-medium">現在、未受け取りの落とし物情報はありません。</li>';
+                return;
+            }
+
+            // 作成日時で降順ソート（最新のものを上部に）
+            unresolvedItems.sort((a, b) => (b.createdAt?.toDate() || 0) - (a.createdAt?.toDate() || 0));
+
+            unresolvedItems.forEach(docData => {
+                const li = document.createElement('li');
+                li.className = 'py-4 flex justify-between items-center text-sm';
+                const createdTime = docData.createdAt ? docData.createdAt.toDate().toLocaleString('ja-JP') : '時刻不明';
+                const statusBadge = docData.resolved ? 
+                    '<span class="text-green-600 font-bold">✅ 受け取り済み</span>' : 
+                    '<span class="text-yellow-600 font-bold">🔔 未受け取り</span>';
+                li.innerHTML = `
+                    <div>
+                        <p class="font-medium text-gray-900">${docData.description || '不明の物品'}</p>
+                        <p class="text-gray-500 text-xs mt-1">場所: ${docData.location || '不明'}</p>
+                        <p class="text-gray-500 text-xs mt-1">発見日時: ${createdTime}</p>
+                    </div>
+                    ${statusBadge}
+                `;
+                listEl.appendChild(li);
+            });
+        }
+
+        function setupLostFoundListener() {
+            dbInstance.collection(COLLECTIONS.lostFound)
+                .orderBy('createdAt', 'desc')
+                .limit(20) // 最新の20件を表示（必要に応じて調整）
+                .onSnapshot(updateLostFoundList, (error) => {
+                    console.error('Lost found data error:', error);
+                    const listEl = document.getElementById('lost-found-list');
+                    listEl.innerHTML = '<li class="py-4 text-center text-gray-500 font-medium">落とし物情報の取得に失敗しました。</li>';
+                });
+        }
+
+        // ----------------------------------------------------------
+        // 5. その他の関数 (変更なし/省略)
+        // ----------------------------------------------------------
+        function setupEventFilter() {
+            document.querySelectorAll('.filter-btn').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const filter = e.target.dataset.filter;
+                    renderEvents(filter);
+                });
+            });
+            setInterval(() => renderEvents(currentFilter), 60000); 
+        }
+
+        function updateClock() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            
+            const clockDisplay = document.getElementById('clock-display');
+            if(clockDisplay) {
+                clockDisplay.textContent = `${hours}:${minutes}:${seconds}`; 
+            }
+        }
+        
+        window.onload = function() {
+            updateClock();
+            setInterval(updateClock, 1000); 
+            
+            renderEvents(currentFilter);
+            setupEventFilter();
+
+            // リアルタイム同期の初期化
+            initCrowdChart();
+            setupCrowdListener();
+            setupLostFoundListener();
+        };
+
+    </script>
+</body>
+</html>
